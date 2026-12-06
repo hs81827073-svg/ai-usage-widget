@@ -1,0 +1,1350 @@
+<!DOCTYPE html>
+<html lang="ko" data-wide>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#070a0d">
+<title>AI 사용량 · 리셋 대시보드</title>
+<style>
+  :root {
+    --bg: #070a0d;
+    --card: #11161d;
+    --card-2: #161d26;
+    --border: rgba(255,255,255,0.08);
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --dim: #64748b;
+    --claude: #f59e0b;
+    --claude-bg: rgba(245,158,11,0.12);
+    --gpt: #10b981;
+    --gpt-bg: rgba(16,185,129,0.12);
+    --gem: #60a5fa;
+    --gem-bg: rgba(96,165,250,0.12);
+    --danger: #f43f5e;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  body {
+    padding: 16px 14px calc(28px + env(safe-area-inset-bottom));
+    max-width: 960px;
+    margin: 0 auto;
+  }
+  .mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Header */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .title-wrap h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .title-wrap .sub {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 3px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .sync-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--dim);
+    display: inline-block;
+  }
+  .sync-dot.live { background: #34d399; box-shadow: 0 0 8px #34d399; }
+  .sync-dot.stale { background: #fbbf24; }
+  .sync-dot.err { background: var(--danger); }
+  .head-btns { display: flex; gap: 6px; flex-shrink: 0; }
+  .mode-btn {
+    background: var(--card-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 7px 11px;
+    border-radius: 10px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .mode-btn.on { background: rgba(52,211,153,0.12); border-color: rgba(52,211,153,0.35); color: #6ee7b7; }
+
+  /* Notice pill */
+  .notice {
+    background: rgba(255,255,255,0.03);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 12px;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.5;
+    margin-bottom: 12px;
+  }
+  .notice b { color: var(--text); font-weight: 600; }
+  .notice.live { background: rgba(52,211,153,0.06); border-color: rgba(52,211,153,0.22); }
+
+  /* Connection panel */
+  .conn-panel {
+    display: none;
+    flex-direction: column;
+    gap: 9px;
+    padding: 12px;
+    margin-bottom: 12px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    font-size: 12px;
+  }
+  .conn-panel.open { display: flex; }
+  .conn-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .conn-head b { font-size: 13px; }
+  .conn-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .conn-row label { color: var(--muted); font-weight: 600; }
+  .conn-row input, .conn-row select {
+    width: 100%;
+    background: var(--card-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 9px;
+    padding: 8px 10px;
+    font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, monospace;
+  }
+  .conn-row .hint { color: var(--dim); font-size: 11px; line-height: 1.45; }
+  .conn-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .conn-btns .btn { flex: 1; min-width: 84px; }
+  .conn-status {
+    font-size: 11px;
+    color: var(--dim);
+    line-height: 1.5;
+    padding-top: 2px;
+    word-break: break-all;
+  }
+  .conn-status.ok { color: #6ee7b7; }
+  .conn-status.warn { color: #fbbf24; }
+  .conn-status.err { color: #fda4af; }
+
+  /* Grid */
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  @media (min-width: 720px) {
+    .grid { grid-template-columns: repeat(3, 1fr); }
+  }
+
+  /* Service Card */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+  .card.claude { border-top: 2px solid var(--claude); }
+  .card.gpt { border-top: 2px solid var(--gpt); }
+  .card.gem { border-top: 2px solid var(--gem); }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .dot {
+    width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0;
+  }
+  .claude .dot { background: var(--claude); box-shadow: 0 0 10px var(--claude); }
+  .gpt .dot { background: var(--gpt); box-shadow: 0 0 10px var(--gpt); }
+  .gem .dot { background: var(--gem); box-shadow: 0 0 10px var(--gem); }
+
+  .brand-name {
+    font-size: 15px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .head-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .plan-tag {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 132px;
+  }
+  .claude .plan-tag { background: var(--claude-bg); color: var(--claude); }
+  .gpt .plan-tag { background: var(--gpt-bg); color: var(--gpt); }
+  .gem .plan-tag { background: var(--gem-bg); color: var(--gem); }
+
+  .chip {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: rgba(255,255,255,0.06);
+    color: var(--dim);
+    white-space: nowrap;
+  }
+  .chip.live { background: rgba(52,211,153,0.14); color: #6ee7b7; }
+  .chip.stale { background: rgba(251,191,36,0.14); color: #fcd34d; }
+  .chip.err { background: rgba(244,63,94,0.14); color: #fda4af; }
+
+  /* Timer Box */
+  .timer-box {
+    background: var(--card-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 11px 12px;
+  }
+  .timer-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .timer-label {
+    font-size: 11px;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .timer-val {
+    font-size: 23px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+  .timer-val.ready { color: #34d399; }
+  .timer-val.hot { color: #fb7185; }
+  .timer-sub {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--dim);
+    margin-top: 4px;
+    gap: 8px;
+  }
+  .bar-bg {
+    height: 6px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 8px;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.3s ease;
+  }
+  .claude .bar-fill { background: var(--claude); }
+  .gpt .bar-fill { background: var(--gpt); }
+  .gem .bar-fill { background: var(--gem); }
+  .card.hot .bar-fill { background: var(--danger); }
+
+  /* Secondary timer */
+  .sub-timer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    background: rgba(255,255,255,0.025);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-size: 12px;
+    gap: 8px;
+  }
+  .sub-timer .lbl { color: var(--muted); }
+  .sub-timer .val { font-weight: 600; color: var(--text); text-align: right; }
+
+  /* Usage slider */
+  .usage-row {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .usage-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .usage-head b { color: var(--text); }
+  input[type="range"] {
+    width: 100%;
+    accent-color: #94a3b8;
+    cursor: pointer;
+    margin: 0;
+  }
+  .claude input[type="range"] { accent-color: var(--claude); }
+  .gpt input[type="range"] { accent-color: var(--gpt); }
+  .gem input[type="range"] { accent-color: var(--gem); }
+
+  /* Buttons */
+  .btn-row {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .btn {
+    flex: 1;
+    min-width: 78px;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 8px 8px;
+    border-radius: 10px;
+    cursor: pointer;
+    text-align: center;
+  }
+  .btn:active { transform: scale(0.98); }
+  .claude .btn.primary { background: var(--claude-bg); color: var(--claude); border-color: rgba(245,158,11,0.3); }
+  .gpt .btn.primary { background: var(--gpt-bg); color: var(--gpt); border-color: rgba(16,185,129,0.3); }
+  .gem .btn.primary { background: var(--gem-bg); color: var(--gem); border-color: rgba(96,165,250,0.3); }
+
+  /* Inline settings panel */
+  .cfg-panel {
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    background: rgba(0,0,0,0.35);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-size: 12px;
+  }
+  .cfg-panel.open { display: flex; }
+  .cfg-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .cfg-row label { color: var(--muted); white-space: nowrap; }
+  .cfg-row input, .cfg-row select {
+    background: var(--card-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-size: 12px;
+    max-width: 150px;
+  }
+  .ext-link {
+    font-size: 11px;
+    color: var(--dim);
+    text-decoration: none;
+    text-align: right;
+  }
+  .ext-link:hover { color: var(--text); }
+
+  /* Compact widget mode */
+  body.compact .notice,
+  body.compact .usage-row,
+  body.compact .cfg-panel,
+  body.compact .ext-link,
+  body.compact .btn-row,
+  body.compact .guide { display: none !important; }
+  body.compact .conn-panel { display: none; }
+  body.compact.show-conn .conn-panel { display: flex; }
+  body.compact .card { padding: 11px 12px; gap: 8px; }
+  body.compact .timer-val { font-size: 20px; }
+  body.compact .title-wrap h1 { font-size: 16px; }
+
+  /* Widget Guide */
+  .guide {
+    margin-top: 14px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px 14px;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.55;
+  }
+  .guide summary {
+    cursor: pointer;
+    color: var(--text);
+    font-weight: 600;
+    font-size: 13px;
+  }
+  .guide ul { margin: 8px 0 0; padding-left: 18px; }
+  .guide li { margin-bottom: 4px; }
+  .guide code {
+    background: rgba(255,255,255,0.07);
+    padding: 1px 5px;
+    border-radius: 5px;
+    font-size: 11px;
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="title-wrap">
+    <h1>⚡ AI 사용량 · 리셋 대시보드</h1>
+    <div class="sub mono">
+      <span id="nowClock">--:--:-- KST</span>
+      <span><span class="sync-dot" id="syncDot"></span> <span id="syncLine">연결 안 됨</span></span>
+    </div>
+  </div>
+  <div class="head-btns">
+    <button class="mode-btn" id="connBtn" onclick="toggleConn()">⚙ 연동</button>
+    <button class="mode-btn" id="modeToggle" onclick="toggleCompact()">📱 위젯</button>
+  </div>
+</div>
+
+<div class="conn-panel" id="connPanel">
+  <div class="conn-head">
+    <b>GitHub usage.json 연결</b>
+    <button class="mode-btn" onclick="toggleConn()">닫기</button>
+  </div>
+  <div class="conn-row">
+    <label for="in-url">데이터 URL</label>
+    <input type="url" id="in-url" inputmode="url" autocomplete="off" spellcheck="false"
+           placeholder="https://gist.githubusercontent.com/…/raw/usage.json">
+    <div class="hint">비공개 Gist의 Raw 주소, 비공개 레포의 <code>api.github.com/…/contents/usage.json</code>, 또는 직접 호스팅한 주소.</div>
+  </div>
+  <div class="conn-row">
+    <label for="in-token">토큰 (비공개 레포일 때만)</label>
+    <input type="password" id="in-token" autocomplete="off" spellcheck="false" placeholder="선택 사항 · 이 기기에만 저장">
+    <div class="hint">Gist Raw 주소는 토큰이 필요 없습니다. 토큰은 이 브라우저(localStorage)에만 저장되고 어디로도 전송되지 않습니다.</div>
+  </div>
+  <div class="conn-row">
+    <label for="in-interval">자동 갱신</label>
+    <select id="in-interval">
+      <option value="60">60초</option>
+      <option value="300">5분</option>
+      <option value="900">15분</option>
+    </select>
+  </div>
+  <div class="conn-btns">
+    <button class="btn primary" onclick="saveConn()">저장</button>
+    <button class="btn" onclick="refreshNow()">새로고침</button>
+    <button class="btn" onclick="clearConn()">해제</button>
+  </div>
+  <div class="conn-status" id="connStatus">연결 안 됨 · 수동 타이머로 동작</div>
+</div>
+
+<div class="notice" id="notice">
+  각 서비스는 보안상 <b>실시간 잔여 %</b>를 외부로 열지 않아요. 첫 질문 때 <b>[▶ 5h 시작]</b>을 누르거나 설정 화면의 남은 시간을 한 번 맞춰 두면 다음 갱신까지 실시간 카운트다운이 돌아갑니다. (Gemini API 자정 리셋은 매일 <b>17:00 KST</b> 자동 계산)
+</div>
+
+<div class="grid">
+  <!-- CLAUDE -->
+  <section class="card claude" id="card-claude">
+    <div class="card-head">
+      <div class="brand">
+        <span class="dot"></span>
+        <span class="brand-name">Claude</span>
+      </div>
+      <div class="head-right">
+        <span class="chip" id="claude-chip">수동</span>
+        <span class="plan-tag" id="claude-plan-tag">Max (5× Pro)</span>
+      </div>
+    </div>
+
+    <div class="timer-box">
+      <div class="timer-row">
+        <span class="timer-label">5시간 세션 리셋</span>
+        <span class="timer-val mono" id="claude-5h-txt">대기 중</span>
+      </div>
+      <div class="timer-sub">
+        <span id="claude-5h-at">첫 메시지 시 시작</span>
+        <span class="mono" id="claude-5h-pct">0%</span>
+      </div>
+      <div class="bar-bg"><div class="bar-fill" id="claude-5h-bar" style="width:0%"></div></div>
+    </div>
+
+    <div class="sub-timer">
+      <span class="lbl" id="claude-sub-lbl">주간 한도 (웹·Code 통합)</span>
+      <span class="val mono" id="claude-wk-txt">설정 필요</span>
+    </div>
+
+    <div class="usage-row">
+      <div class="usage-head">
+        <span>현재 세션 사용량 메모</span>
+        <b class="mono" id="claude-memo-val">0%</b>
+      </div>
+      <input type="range" min="0" max="100" step="5" id="claude-memo" oninput="saveMemo('claude', this.value)">
+    </div>
+
+    <div class="btn-row">
+      <button class="btn primary" onclick="start5h('claude')">▶ 5h 시작</button>
+      <button class="btn" onclick="reset5h('claude')">↺ 리셋</button>
+      <button class="btn" onclick="toggleCfg('claude')">⚙ 시간맞춤</button>
+    </div>
+
+    <div class="cfg-panel" id="cfg-claude">
+      <div class="cfg-row">
+        <label>5h 남은 시간(분)</label>
+        <input type="number" min="1" max="300" placeholder="예: 145" id="in-claude-5h-min">
+      </div>
+      <div class="cfg-row">
+        <label>주간 리셋 요일</label>
+        <select id="in-claude-wk-day">
+          <option value="1">월요일</option><option value="2">화요일</option>
+          <option value="3">수요일</option><option value="4">목요일</option>
+          <option value="5">금요일</option><option value="6">토요일</option>
+          <option value="0">일요일</option>
+        </select>
+      </div>
+      <div class="cfg-row">
+        <label>주간 리셋 시각</label>
+        <input type="time" id="in-claude-wk-time" value="09:00">
+      </div>
+      <button class="btn primary" onclick="applyClaudeCfg()">저장하기</button>
+    </div>
+
+    <a class="ext-link" href="https://claude.ai/settings/usage" target="_blank" rel="noopener">claude.ai/settings/usage 확인 ↗</a>
+  </section>
+
+  <!-- CHATGPT -->
+  <section class="card gpt" id="card-gpt">
+    <div class="card-head">
+      <div class="brand">
+        <span class="dot"></span>
+        <span class="brand-name">ChatGPT</span>
+      </div>
+      <div class="head-right">
+        <span class="chip" id="gpt-chip">수동</span>
+        <span class="plan-tag" id="gpt-plan-tag">Pro → 12/12 Plus</span>
+      </div>
+    </div>
+
+    <div class="timer-box">
+      <div class="timer-row">
+        <span class="timer-label">Work · Codex 5h 창</span>
+        <span class="timer-val mono" id="gpt-5h-txt">대기 중</span>
+      </div>
+      <div class="timer-sub">
+        <span id="gpt-5h-at">일반 채팅 무제한 · Pro 면제</span>
+        <span class="mono" id="gpt-5h-pct">0%</span>
+      </div>
+      <div class="bar-bg"><div class="bar-fill" id="gpt-5h-bar" style="width:0%"></div></div>
+    </div>
+
+    <div class="sub-timer">
+      <span class="lbl" id="gpt-sub-lbl">Pro 종료 (12/12 Plus 전환)</span>
+      <span class="val mono" id="gpt-dday-txt">계산 중</span>
+    </div>
+
+    <div class="usage-row">
+      <div class="usage-head">
+        <span>Work·Codex 사용량 메모</span>
+        <b class="mono" id="gpt-memo-val">0%</b>
+      </div>
+      <input type="range" min="0" max="100" step="5" id="gpt-memo" oninput="saveMemo('gpt', this.value)">
+    </div>
+
+    <div class="btn-row">
+      <button class="btn primary" onclick="start5h('gpt')">▶ 5h 시작</button>
+      <button class="btn" onclick="reset5h('gpt')">↺ 리셋</button>
+      <button class="btn" onclick="toggleCfg('gpt')">⚙ 시간맞춤</button>
+    </div>
+
+    <div class="cfg-panel" id="cfg-gpt">
+      <div class="cfg-row">
+        <label>5h 남은 시간(분)</label>
+        <input type="number" min="1" max="300" placeholder="예: 210" id="in-gpt-5h-min">
+      </div>
+      <button class="btn primary" onclick="applyGptCfg()">저장하기</button>
+    </div>
+
+    <a class="ext-link" href="https://chatgpt.com/#settings/Usage" target="_blank" rel="noopener">chatgpt.com Usage 확인 ↗</a>
+  </section>
+
+  <!-- GEMINI -->
+  <section class="card gem" id="card-gem">
+    <div class="card-head">
+      <div class="brand">
+        <span class="dot"></span>
+        <span class="brand-name">Gemini</span>
+      </div>
+      <div class="head-right">
+        <span class="chip" id="gem-chip">수동</span>
+        <span class="plan-tag" id="gem-plan-tag">App 5h · API 일일</span>
+      </div>
+    </div>
+
+    <div class="timer-box">
+      <div class="timer-row">
+        <span class="timer-label">Gemini 앱 5시간 창</span>
+        <span class="timer-val mono" id="gem-5h-txt">대기 중</span>
+      </div>
+      <div class="timer-sub">
+        <span id="gem-5h-at">첫 사용 시 시작</span>
+        <span class="mono" id="gem-5h-pct">0%</span>
+      </div>
+      <div class="bar-bg"><div class="bar-fill" id="gem-5h-bar" style="width:0%"></div></div>
+    </div>
+
+    <div class="sub-timer">
+      <span class="lbl" id="gem-sub-lbl">API · CLI 일일 리셋 (17:00 KST)</span>
+      <span class="val mono" id="gem-api-txt">--:--:--</span>
+    </div>
+
+    <div class="usage-row">
+      <div class="usage-head">
+        <span>현재 앱 사용량 메모</span>
+        <b class="mono" id="gem-memo-val">0%</b>
+      </div>
+      <input type="range" min="0" max="100" step="5" id="gem-memo" oninput="saveMemo('gem', this.value)">
+    </div>
+
+    <div class="btn-row">
+      <button class="btn primary" onclick="start5h('gem')">▶ 5h 시작</button>
+      <button class="btn" onclick="reset5h('gem')">↺ 리셋</button>
+      <button class="btn" onclick="toggleCfg('gem')">⚙ 시간맞춤</button>
+    </div>
+
+    <div class="cfg-panel" id="cfg-gem">
+      <div class="cfg-row">
+        <label>5h 남은 시간(분)</label>
+        <input type="number" min="1" max="300" placeholder="예: 120" id="in-gem-5h-min">
+      </div>
+      <button class="btn primary" onclick="applyGemCfg()">저장하기</button>
+    </div>
+
+    <a class="ext-link" href="https://gemini.google.com" target="_blank" rel="noopener">gemini.google.com 확인 ↗</a>
+  </section>
+</div>
+
+<details class="guide">
+  <summary>📱 폰 바탕화면 위젯으로 띄우는 방법</summary>
+  <ul>
+    <li><b>준비</b>: PC에서 만든 <code>usage.json</code> 주소를 위 <b>⚙ 연동</b>에 붙여넣고 <b>저장</b>하면 60초마다 실제 사용량으로 바뀝니다. (주소가 비어 있으면 지금처럼 수동 타이머)</li>
+    <li><b>방법 1 (홈 화면 아이콘)</b>: 이 파일을 폰으로 옮겨 크롬에서 열고 <b>홈 화면에 추가</b>를 누르세요. 조회용으로 가장 빠릅니다.</li>
+    <li><b>방법 2 (진짜 바탕화면 위젯)</b>: 플레이스토어에서 <b>Web Widget</b> 또는 <b>Hermit</b>을 설치해 이 파일(또는 호스팅한 주소)을 지정하면 바탕화면 크기에 맞춰 띄울 수 있습니다. 상단 <b>📱 위젯</b> 버튼을 누르면 3개 카드만 남습니다.</li>
+    <li><b>저장 위치</b>: 연결 주소·토큰·타이머·메모는 모두 이 브라우저 안에만 저장됩니다. 토큰은 비공개 레포를 쓸 때만 필요합니다.</li>
+  </ul>
+</details>
+
+<script>
+'use strict';
+
+/* ---------------- 설정 키 ---------------- */
+const KEYS = {
+  claudeEnd: 'ai_claude_5h_end',
+  claudeWkDay: 'ai_claude_wk_day',
+  claudeWkTime: 'ai_claude_wk_time',
+  claudeMemo: 'ai_claude_memo',
+  gptEnd: 'ai_gpt_5h_end',
+  gptMemo: 'ai_gpt_memo',
+  gemEnd: 'ai_gem_5h_end',
+  gemMemo: 'ai_gem_memo',
+  compact: 'ai_widget_compact',
+  url: 'ai_usage_url',
+  token: 'ai_usage_token',
+  interval: 'ai_usage_interval',
+  cache: 'ai_usage_cache'
+};
+
+const SERVICE_KEYS = { claude: 'claude', gpt: 'chatgpt', gem: 'gemini' };
+const MANUAL_HINT = {
+  claude: '첫 메시지 시 시작',
+  gpt: '일반 채팅 무제한 · Pro 면제',
+  gem: '첫 사용 시 시작'
+};
+
+let LIVE = null;        // 정규화된 사용량 데이터
+let LIVE_AT = 0;        // 마지막으로 성공해서 화면에 반영한 시각
+let LIVE_SRC = '';      // 데이터 출처 표시
+let LIVE_ERR = '';      // 마지막 오류 메시지
+let refreshTimer = null;
+
+/* ---------------- 공통 유틸 ---------------- */
+function getNum(k, def) {
+  const v = localStorage.getItem(k);
+  const n = v === null ? NaN : Number(v);
+  return isFinite(n) ? n : (def === undefined ? 0 : def);
+}
+function pad(n) { return String(Math.floor(n)).padStart(2, '0'); }
+function fmtHMS(ms) {
+  if (ms <= 0) return '00:00:00';
+  const s = Math.floor(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  return pad(h) + ':' + pad(m) + ':' + pad(sec);
+}
+function fmtDH(ms) {
+  if (ms <= 0) return '00:00';
+  const s = Math.floor(ms / 1000);
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return d + '일 ' + pad(h) + ':' + pad(m);
+  return pad(h) + ':' + pad(m) + ':' + pad(s % 60);
+}
+function fmtClock(ts) {
+  const d = new Date(ts);
+  return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ' 리셋';
+}
+function ageText(at) {
+  const s = Math.floor((Date.now() - at) / 1000);
+  if (s < 0) return '방금';
+  if (s < 60) return s + '초 전';
+  if (s < 3600) return Math.floor(s / 60) + '분 전';
+  if (s < 86400) return Math.floor(s / 3600) + '시간 ' + Math.floor((s % 3600) / 60) + '분 전';
+  return Math.floor(s / 86400) + '일 전';
+}
+
+/* ==LOGIC-START== : usage.json 해석 (순수 함수 · 테스트 대상) */
+function clampPct(v) {
+  const n = Number(v);
+  if (!isFinite(n)) return 0;
+  return Math.min(100, Math.max(0, Math.round(n)));
+}
+function parseTs(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number' && isFinite(v)) return v > 1e12 ? v : v * 1000;
+  const s = String(v).trim();
+  if (/^\d+$/.test(s)) {
+    const n = Number(s);
+    return n > 1e12 ? n : n * 1000;
+  }
+  const t = Date.parse(s);
+  return isNaN(t) ? null : t;
+}
+
+function pickUsed(v) {
+  if (!v || typeof v !== 'object') return null;
+  const keys = ['used_pct', 'usedPercent', 'utilization', 'percent', 'used'];
+  for (let i = 0; i < keys.length; i++) {
+    if (v[keys[i]] !== null && v[keys[i]] !== undefined && v[keys[i]] !== '') return Number(v[keys[i]]);
+  }
+  return null;
+}
+
+function pickReset(v) {
+  if (!v || typeof v !== 'object') return null;
+  const keys = ['resets_at', 'resetsAt', 'reset_at', 'resetAt', 'reset_time', 'resetTime'];
+  for (let i = 0; i < keys.length; i++) {
+    const t = parseTs(v[keys[i]]);
+    if (t) return t;
+  }
+  return null;
+}
+
+/* 창 길이(minutes)와 이름으로 5시간/주간/일일 칸을 고른다 */
+function windowSlot(name, minutes) {
+  const n = String(name || '').toLowerCase();
+  if (minutes > 0) {
+    if (minutes <= 360) return 'fiveHour';
+    if (minutes >= 1440 * 6) return 'weekly';
+    if (minutes >= 1440) return 'daily';
+  }
+  if (/seven_day|weekly|week|7d|wk/.test(n)) return 'weekly';
+  if (/daily|day|24h/.test(n)) return 'daily';
+  if (/5h|5h|session|primary|five/.test(n)) return 'fiveHour';
+  return null;
+}
+
+function makeWindow(v) {
+  if (!v || typeof v !== 'object') return null;
+  const used = pickUsed(v);
+  const resets = pickReset(v);
+  if (used === null && !resets) return null;
+  return { usedPct: used === null ? null : clampPct(used), resetsAt: resets };
+}
+
+/* 오르카 Fuel Gauge 스냅샷 providers.X 형태 */
+function fromProvider(p) {
+  if (!p || typeof p !== 'object') return null;
+  const out = {
+    plan: p.plan || p.planType || null,
+    status: p.ok === false ? 'error' : (p.stale ? 'stale' : 'ok'),
+    note: p.error || null,
+    fiveHour: null, weekly: null, daily: null, extra: []
+  };
+  const wins = Array.isArray(p.windows) ? p.windows : [];
+  for (let i = 0; i < wins.length; i++) {
+    const w = wins[i] || {};
+    const minutes = Number(w.minutes || (w.limit_window_seconds ? w.limit_window_seconds / 60 : 0)) || 0;
+    const slot = windowSlot(w.name, minutes);
+    const rec = makeWindow(w);
+    if (!rec) continue;
+    if (!slot) { out.extra.push({ name: w.name || '기타', usedPct: rec.usedPct, resetsAt: rec.resetsAt }); continue; }
+    if (!out[slot] || (rec.usedPct || 0) > (out[slot].usedPct || 0)) out[slot] = rec;
+  }
+  if (!out.fiveHour && !out.weekly && !out.daily) return out;
+  return out;
+}
+
+/* 표준 usage.json 의 서비스 객체 형태 */
+function fromService(s) {
+  if (!s || typeof s !== 'object') return null;
+  const first = function (keys) {
+    for (let i = 0; i < keys.length; i++) {
+      const v = s[keys[i]];
+      if (v && typeof v === 'object') return v;
+    }
+    return null;
+  };
+  return {
+    plan: s.plan || null,
+    status: s.status || (s.ok === false ? 'error' : 'ok'),
+    note: s.note || s.error || null,
+    fiveHour: makeWindow(first(['5h', 'five_hour', 'fiveHour', 'session', 'primary'])),
+    weekly: makeWindow(first(['weekly', 'week', 'seven_day', '7d'])),
+    daily: makeWindow(first(['daily', 'day', '24h'])),
+    extra: []
+  };
+}
+
+function b64utf8(b64) {
+  const bin = atob(String(b64).replace(/\s/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder('utf-8').decode(bytes);
+}
+
+function normalizeUsage(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+
+  /* GitHub Gist API 응답 {files:{"usage.json":{content:"…"}}} */
+  if (raw.files && typeof raw.files === 'object') {
+    const name = raw.files['usage.json'] ? 'usage.json' : Object.keys(raw.files)[0];
+    const f = raw.files[name];
+    if (f && typeof f.content === 'string') {
+      try { raw = JSON.parse(f.content); } catch (e) { return null; }
+    }
+  }
+  /* GitHub contents API 응답 {content:"base64", encoding:"base64"} */
+  if (raw.content && raw.encoding === 'base64') {
+    try { raw = JSON.parse(b64utf8(raw.content)); } catch (e) { return null; }
+  }
+
+  const out = {
+    updatedAt: parseTs(raw.updated_at || raw.updatedAt || raw.generated_at),
+    source: raw.source || (raw.providers ? 'fuel-gauge' : 'usage.json'),
+    claude: null, chatgpt: null, gemini: null
+  };
+
+  if (raw.providers && typeof raw.providers === 'object') {
+    out.claude = fromProvider(raw.providers.claude || raw.providers['claude-agent-teams']);
+    out.chatgpt = fromProvider(raw.providers.codex || raw.providers.chatgpt);
+    out.gemini = fromProvider(raw.providers.gemini || raw.providers.antigravity);
+  } else {
+    out.claude = fromService(raw.claude);
+    out.chatgpt = fromService(raw.chatgpt || raw.codex);
+    out.gemini = fromService(raw.gemini);
+  }
+
+  if (!out.updatedAt && raw.providers) out.updatedAt = parseTs(raw.updatedAt);
+  if (!out.claude && !out.chatgpt && !out.gemini) return null;
+  return out;
+}
+/* ==LOGIC-END== */
+
+/* ---------------- 수동 타이머 ---------------- */
+function start5h(svc) {
+  localStorage.setItem(KEYS[svc + 'End'], String(Date.now() + 5 * 3600 * 1000));
+  render();
+}
+function reset5h(svc) {
+  localStorage.removeItem(KEYS[svc + 'End']);
+  render();
+}
+function saveMemo(svc, val) {
+  localStorage.setItem(KEYS[svc + 'Memo'], String(val));
+  const el = document.getElementById(svc + '-memo-val');
+  if (el) el.textContent = val + '%';
+}
+function toggleCfg(svc) {
+  const el = document.getElementById('cfg-' + svc);
+  if (el) el.classList.toggle('open');
+}
+function applyClaudeCfg() {
+  const mins = Number(document.getElementById('in-claude-5h-min').value);
+  if (mins > 0) localStorage.setItem(KEYS.claudeEnd, String(Date.now() + mins * 60000));
+  const day = document.getElementById('in-claude-wk-day').value;
+  const tm = document.getElementById('in-claude-wk-time').value || '09:00';
+  localStorage.setItem(KEYS.claudeWkDay, day);
+  localStorage.setItem(KEYS.claudeWkTime, tm);
+  toggleCfg('claude');
+  render();
+}
+function applyGptCfg() {
+  const mins = Number(document.getElementById('in-gpt-5h-min').value);
+  if (mins > 0) localStorage.setItem(KEYS.gptEnd, String(Date.now() + mins * 60000));
+  toggleCfg('gpt');
+  render();
+}
+function applyGemCfg() {
+  const mins = Number(document.getElementById('in-gem-5h-min').value);
+  if (mins > 0) localStorage.setItem(KEYS.gemEnd, String(Date.now() + mins * 60000));
+  toggleCfg('gem');
+  render();
+}
+function toggleCompact() {
+  const isC = document.body.classList.toggle('compact');
+  localStorage.setItem(KEYS.compact, isC ? '1' : '0');
+  document.getElementById('modeToggle').textContent = isC ? '📋 전체' : '📱 위젯';
+}
+function toggleConn() {
+  const panel = document.getElementById('connPanel');
+  const open = panel.classList.toggle('open');
+  document.body.classList.toggle('show-conn', open);
+  if (open) fillConnForm();
+}
+
+/* ---------------- GitHub 연동 ---------------- */
+function getInterval() {
+  const v = getNum(KEYS.interval, 60);
+  return v >= 30 ? v : 60;
+}
+function fillConnForm() {
+  document.getElementById('in-url').value = localStorage.getItem(KEYS.url) || '';
+  document.getElementById('in-token').value = localStorage.getItem(KEYS.token) || '';
+  document.getElementById('in-interval').value = String(getInterval());
+}
+function saveConn() {
+  const url = document.getElementById('in-url').value.trim();
+  const token = document.getElementById('in-token').value.trim();
+  const interval = Number(document.getElementById('in-interval').value) || 60;
+  if (url && !/^https:\/\//i.test(url)) {
+    setStatus('err', '주소는 https:// 로 시작해야 합니다.');
+    return;
+  }
+  if (url) localStorage.setItem(KEYS.url, url); else localStorage.removeItem(KEYS.url);
+  if (token) localStorage.setItem(KEYS.token, token); else localStorage.removeItem(KEYS.token);
+  localStorage.setItem(KEYS.interval, String(interval));
+  document.getElementById('connBtn').classList.toggle('on', !!url);
+  scheduleRefresh();
+  refreshNow(true);
+}
+function clearConn() {
+  localStorage.removeItem(KEYS.url);
+  localStorage.removeItem(KEYS.token);
+  localStorage.removeItem(KEYS.cache);
+  LIVE = null; LIVE_AT = 0; LIVE_ERR = ''; LIVE_SRC = '';
+  document.getElementById('connBtn').classList.remove('on');
+  fillConnForm();
+  if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
+  setStatus('', '연결 안 됨 · 수동 타이머로 동작');
+  render();
+}
+function scheduleRefresh() {
+  if (refreshTimer) clearInterval(refreshTimer);
+  refreshTimer = null;
+  if (!localStorage.getItem(KEYS.url)) return;
+  refreshTimer = setInterval(function () { fetchUsage(true); }, getInterval() * 1000);
+}
+function setStatus(kind, text) {
+  const el = document.getElementById('connStatus');
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'conn-status' + (kind ? ' ' + kind : '');
+}
+
+function apiHeaders(url, token) {
+  const h = { 'Accept': 'application/vnd.github+json' };
+  if (!token) return h;
+  h['Authorization'] = 'Bearer ' + token;
+  if (url.indexOf('api.github.com') !== -1) {
+    if (url.indexOf('/contents/') !== -1) h['Accept'] = 'application/vnd.github.raw';
+    h['X-GitHub-Api-Version'] = '2022-11-28';
+  }
+  return h;
+}
+
+function refreshNow(manual) {
+  if (!localStorage.getItem(KEYS.url)) {
+    if (manual) setStatus('warn', '먼저 데이터 URL을 입력하고 저장해 주세요.');
+    return;
+  }
+  fetchUsage(!manual);
+}
+
+function fetchUsage(silent) {
+  const url = localStorage.getItem(KEYS.url);
+  if (!url) return;
+  const token = localStorage.getItem(KEYS.token) || '';
+  if (!silent) setStatus('', '불러오는 중…');
+
+  /* Gist raw 는 CDN 캐시가 있어 60초 갱신이 늦게 보일 수 있다 → 캐시 무효화용 파라미터 */
+  let target = url;
+  if (target.indexOf('api.github.com') === -1) {
+    target += (target.indexOf('?') === -1 ? '?' : '&') + 'cb=' + Date.now();
+  }
+
+  fetch(target, { headers: apiHeaders(url, token), cache: 'no-store' })
+    .then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.text();
+    })
+    .then(function (text) {
+      const raw = JSON.parse(text);
+      const norm = normalizeUsage(raw);
+      if (!norm) throw new Error('usage.json 형식을 알아볼 수 없습니다');
+      LIVE = norm;
+      LIVE_AT = Date.now();
+      LIVE_SRC = norm.source || 'usage.json';
+      LIVE_ERR = '';
+      try { localStorage.setItem(KEYS.cache, JSON.stringify({ at: LIVE_AT, payload: text })); } catch (e) {}
+      setStatus('ok', '연결됨 · 마지막 동기화 ' + ageText(LIVE_AT) + ' · ' + getInterval() + '초마다 갱신');
+      render();
+    })
+    .catch(function (err) {
+      LIVE_ERR = err && err.message ? err.message : '알 수 없는 오류';
+      const hint = /401|403/.test(LIVE_ERR) ? ' · 토큰을 확인해 주세요'
+        : /404/.test(LIVE_ERR) ? ' · 주소가 비공개면 토큰이 필요합니다'
+        : /Failed to fetch|NetworkError|Load failed/.test(LIVE_ERR) ? ' · CORS 또는 네트워크' : '';
+      setStatus('err', '⚠ ' + LIVE_ERR + hint + (LIVE_AT ? ' · ' + ageText(LIVE_AT) + ' 데이터 유지' : ''));
+      render();
+    });
+}
+
+function loadCache() {
+  const url = localStorage.getItem(KEYS.url);
+  if (!url) return;
+  document.getElementById('connBtn').classList.add('on');
+  const raw = localStorage.getItem(KEYS.cache);
+  if (raw) {
+    try {
+      const c = JSON.parse(raw);
+      const norm = normalizeUsage(JSON.parse(c.payload));
+      if (norm) {
+        LIVE = norm;
+        LIVE_AT = Number(c.at) || 0;
+        LIVE_SRC = norm.source || 'usage.json';
+      }
+    } catch (e) {}
+  }
+  fillConnForm();
+}
+
+/* ---------------- 화면 렌더 ---------------- */
+/* 연동 데이터에 이 서비스 값이 하나도 없는지 (missing·empty 이거나 사용량 창이 0개) */
+function hasNoData(d) {
+  if (!d) return true;
+  if (d.status === 'error') return false;
+  if (d.status === 'missing' || d.status === 'empty') return true;
+  return !d.fiveHour && !d.weekly && !d.daily;
+}
+function statusOf(svc) {
+  if (!LIVE) return 'off';
+  if (LIVE_ERR) return 'err';
+  const d = LIVE[SERVICE_KEYS[svc]];
+  /* 연동 중인데 값이 없으면 LIVE·0% 대신 "—" 로 표시한다 */
+  if (hasNoData(d)) return 'none';
+  if (d.status === 'error') return 'err';
+  const age = LIVE_AT ? Date.now() - LIVE_AT : Infinity;
+  if (age > Math.max(getInterval() * 3000, 600000)) return 'stale';
+  return 'live';
+}
+function setChip(svc, state) {
+  const el = document.getElementById(svc + '-chip');
+  if (!el) return;
+  const map = { live: 'LIVE', stale: '지연', err: '오류', off: '수동', none: '—' };
+  el.textContent = map[state] || '수동';
+  el.title = state === 'none' ? '연동 데이터 없음' : '';
+  el.className = 'chip' + (state === 'live' ? ' live' : state === 'stale' ? ' stale' : state === 'err' ? ' err' : '');
+}
+function setPlanTag(svc, plan) {
+  const el = document.getElementById(svc + '-plan-tag');
+  if (!el || !plan) return;
+  el.textContent = String(plan);
+}
+
+function renderManual5h(svc) {
+  const end = getNum(KEYS[svc + 'End'], 0);
+  const txtEl = document.getElementById(svc + '-5h-txt');
+  const atEl = document.getElementById(svc + '-5h-at');
+  const pctEl = document.getElementById(svc + '-5h-pct');
+  const barEl = document.getElementById(svc + '-5h-bar');
+  const card = document.getElementById('card-' + svc);
+  if (card) card.classList.remove('hot');
+  txtEl.classList.remove('ready', 'hot');
+
+  if (!end) {
+    txtEl.textContent = '대기 중';
+    atEl.textContent = MANUAL_HINT[svc] || '';
+    pctEl.textContent = '0%';
+    barEl.style.width = '0%';
+    return;
+  }
+  const rem = end - Date.now();
+  if (rem <= 0) {
+    txtEl.textContent = '리셋 완료!';
+    txtEl.classList.add('ready');
+    atEl.textContent = '새 세션 시작 가능';
+    pctEl.textContent = '100%';
+    barEl.style.width = '100%';
+    return;
+  }
+  const total = 5 * 3600 * 1000;
+  const elapsed = Math.min(100, Math.max(0, Math.round(((total - rem) / total) * 100)));
+  txtEl.textContent = fmtHMS(rem);
+  atEl.textContent = fmtClock(end);
+  pctEl.textContent = elapsed + '% 경과';
+  barEl.style.width = elapsed + '%';
+}
+
+function renderLive5h(svc, w) {
+  const txtEl = document.getElementById(svc + '-5h-txt');
+  const atEl = document.getElementById(svc + '-5h-at');
+  const pctEl = document.getElementById(svc + '-5h-pct');
+  const barEl = document.getElementById(svc + '-5h-bar');
+  const card = document.getElementById('card-' + svc);
+  txtEl.classList.remove('ready', 'hot');
+  if (card) card.classList.toggle('hot', (w.usedPct || 0) >= 90);
+
+  if (w.resetsAt) {
+    const rem = w.resetsAt - Date.now();
+    if (rem <= 0) {
+      txtEl.textContent = '리셋 완료';
+      txtEl.classList.add('ready');
+      atEl.textContent = '다음 갱신 대기';
+    } else {
+      txtEl.textContent = fmtHMS(rem);
+      if ((w.usedPct || 0) >= 90) txtEl.classList.add('hot');
+      atEl.textContent = fmtClock(w.resetsAt);
+    }
+  } else {
+    txtEl.textContent = w.usedPct === null ? '—' : w.usedPct + '%';
+    atEl.textContent = '리셋 시각 없음';
+  }
+  pctEl.textContent = (w.usedPct === null ? '—' : w.usedPct + '% 사용');
+  barEl.style.width = (w.usedPct === null ? 0 : w.usedPct) + '%';
+}
+
+/* 연동 중이지만 이 서비스 데이터가 없을 때: 숫자를 지어내지 않고 모두 "—" */
+function renderNone(svc, d) {
+  const txtEl = document.getElementById(svc + '-5h-txt');
+  const atEl = document.getElementById(svc + '-5h-at');
+  const pctEl = document.getElementById(svc + '-5h-pct');
+  const barEl = document.getElementById(svc + '-5h-bar');
+  const card = document.getElementById('card-' + svc);
+  if (card) card.classList.remove('hot');
+  txtEl.classList.remove('ready', 'hot');
+  txtEl.textContent = '—';
+  atEl.textContent = '연동 데이터 없음' + (d && d.note ? ' · ' + String(d.note).slice(0, 40) : '');
+  pctEl.textContent = '—';
+  barEl.style.width = '0%';
+  const subEl = document.getElementById(svc === 'gpt' ? 'gpt-dday-txt' : svc === 'gem' ? 'gem-api-txt' : 'claude-wk-txt');
+  if (subEl) subEl.textContent = '—';
+}
+
+function renderSub(svc, d) {
+  const lbl = document.getElementById(svc + '-sub-lbl');
+  const el = document.getElementById(svc === 'gpt' ? 'gpt-dday-txt' : svc === 'gem' ? 'gem-api-txt' : 'claude-wk-txt');
+  if (!lbl || !el) return;
+
+  if (svc === 'claude') {
+    if (d && d.weekly) {
+      lbl.textContent = '주간 한도';
+      el.textContent = (d.weekly.usedPct === null ? '—' : d.weekly.usedPct + '%') +
+        (d.weekly.resetsAt ? ' · ' + fmtDH(d.weekly.resetsAt - Date.now()) + ' 후' : '');
+      return;
+    }
+    const wkDay = localStorage.getItem(KEYS.claudeWkDay);
+    const wkTime = localStorage.getItem(KEYS.claudeWkTime) || '09:00';
+    lbl.textContent = '주간 한도 (웹·Code 통합)';
+    if (wkDay !== null) {
+      const ms = nextWeeklyMs(wkDay, wkTime);
+      const dd = Math.floor(ms / 86400000);
+      const hh = Math.floor((ms % 86400000) / 3600000);
+      const mm = Math.floor((ms % 3600000) / 60000);
+      el.textContent = dd + '일 ' + pad(hh) + ':' + pad(mm) + ' 후';
+    } else {
+      el.textContent = '⚙ 시간맞춤에서 설정';
+    }
+    return;
+  }
+
+  if (svc === 'gpt') {
+    if (d && d.weekly) {
+      lbl.textContent = '주간 한도';
+      el.textContent = (d.weekly.usedPct === null ? '—' : d.weekly.usedPct + '%') +
+        (d.weekly.resetsAt ? ' · ' + fmtDH(d.weekly.resetsAt - Date.now()) + ' 후' : '');
+      return;
+    }
+    lbl.textContent = 'Pro 종료 (12/12 Plus 전환)';
+    const proEnd = new Date('2026-12-12T23:59:59+09:00').getTime();
+    const diff = proEnd - Date.now();
+    if (diff > 0) {
+      el.textContent = 'D-' + Math.ceil(diff / 86400000) + ' (12/12)';
+    } else {
+      el.textContent = 'Plus 전환됨';
+    }
+    return;
+  }
+
+  /* gemini */
+  if (d && (d.daily || d.weekly)) {
+    const w = d.daily || d.weekly;
+    lbl.textContent = d.daily ? 'API · CLI 일일 리셋' : '주간 한도';
+    el.textContent = (w.usedPct === null ? '—' : w.usedPct + '%') +
+      (w.resetsAt ? ' · ' + fmtDH(w.resetsAt - Date.now()) + ' 후' : '');
+    return;
+  }
+  lbl.textContent = 'API · CLI 일일 리셋 (17:00 KST)';
+  el.textContent = fmtHMS(next17KSTMs());
+}
+
+function nextWeeklyMs(dayStr, timeStr) {
+  const targetDay = Number(dayStr);
+  const parts = String(timeStr || '09:00').split(':').map(Number);
+  const hh = parts[0] || 0;
+  const mm = parts[1] || 0;
+  const now = new Date();
+  const next = new Date(now);
+  next.setHours(hh, mm, 0, 0);
+  let diffDays = (targetDay - now.getDay() + 7) % 7;
+  if (diffDays === 0 && next.getTime() <= now.getTime()) diffDays = 7;
+  next.setDate(now.getDate() + diffDays);
+  return next.getTime() - now.getTime();
+}
+function next17KSTMs() {
+  const now = new Date();
+  const target = new Date(now);
+  target.setHours(17, 0, 0, 0);
+  if (target.getTime() <= now.getTime()) target.setDate(target.getDate() + 1);
+  return target.getTime() - now.getTime();
+}
+
+function renderSyncLine() {
+  const dot = document.getElementById('syncDot');
+  const line = document.getElementById('syncLine');
+  if (!LIVE) {
+    dot.className = 'sync-dot';
+    line.textContent = localStorage.getItem(KEYS.url) ? '대기 중' : '연결 안 됨 · 수동';
+    return;
+  }
+  const age = LIVE_AT ? Date.now() - LIVE_AT : Infinity;
+  const stale = age > Math.max(getInterval() * 3000, 600000);
+  if (LIVE_ERR) {
+    dot.className = 'sync-dot err';
+    line.textContent = '오류 · ' + (LIVE_AT ? ageText(LIVE_AT) + ' 데이터' : '데이터 없음');
+  } else if (stale) {
+    dot.className = 'sync-dot stale';
+    line.textContent = '지연 · ' + ageText(LIVE_AT);
+  } else {
+    dot.className = 'sync-dot live';
+    line.textContent = 'LIVE · ' + ageText(LIVE_AT);
+  }
+}
+
+function render() {
+  const now = new Date();
+  document.getElementById('nowClock').textContent =
+    pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds()) + ' KST';
+
+  ['claude', 'gpt', 'gem'].forEach(function (svc) {
+    const d = LIVE ? LIVE[SERVICE_KEYS[svc]] : null;
+    const st = statusOf(svc);
+    setChip(svc, st);
+    if (st === 'none') { renderNone(svc, d); return; }
+    if (d && d.plan) setPlanTag(svc, d.plan);
+    if (d && d.fiveHour) renderLive5h(svc, d.fiveHour);
+    else renderManual5h(svc);
+    renderSub(svc, d);
+  });
+
+  renderSyncLine();
+
+  const notice = document.getElementById('notice');
+  if (LIVE) {
+    notice.className = 'notice live';
+    notice.innerHTML = '<b>오르카(Fuel Gauge) → GitHub → 이 화면</b>으로 ' + getInterval() +
+      '초마다 자동 갱신 중입니다. 숫자는 사용한 비율(%)이고, 오른쪽 위 칩이 <b>LIVE</b>면 최신입니다.';
+  } else {
+    notice.className = 'notice';
+  }
+}
+
+/* ---------------- 시작 ---------------- */
+(function init() {
+  ['claude', 'gpt', 'gem'].forEach(function (svc) {
+    const v = getNum(KEYS[svc + 'Memo'], 0);
+    const range = document.getElementById(svc + '-memo');
+    if (range) range.value = v;
+    const label = document.getElementById(svc + '-memo-val');
+    if (label) label.textContent = v + '%';
+  });
+  if (localStorage.getItem(KEYS.claudeWkDay) !== null) {
+    document.getElementById('in-claude-wk-day').value = localStorage.getItem(KEYS.claudeWkDay);
+  }
+  if (localStorage.getItem(KEYS.claudeWkTime)) {
+    document.getElementById('in-claude-wk-time').value = localStorage.getItem(KEYS.claudeWkTime);
+  }
+  if (localStorage.getItem(KEYS.compact) === '1') {
+    document.body.classList.add('compact');
+    document.getElementById('modeToggle').textContent = '📋 전체';
+  }
+
+  /* 주소를 링크로 넘겨 바로 열기: ?data=<url> 또는 #data=<url> */
+  try {
+    const params = new URLSearchParams(location.search);
+    const fromQuery = params.get('data');
+    const fromHash = new URLSearchParams((location.hash || '').replace(/^#/, '')).get('data');
+    const given = fromQuery || fromHash;
+    if (given && /^https:\/\//i.test(given) && !localStorage.getItem(KEYS.url)) {
+      localStorage.setItem(KEYS.url, given);
+    }
+  } catch (e) {}
+
+  loadCache();
+  render();
+  setInterval(render, 1000);
+
+  if (localStorage.getItem(KEYS.url)) {
+    scheduleRefresh();
+    fetchUsage(true);
+    setStatus('', '연결 정보 불러오는 중…');
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible') return;
+    if (!localStorage.getItem(KEYS.url)) return;
+    if (!LIVE_AT || Date.now() - LIVE_AT > getInterval() * 1000) fetchUsage(true);
+  });
+  window.addEventListener('online', function () {
+    if (localStorage.getItem(KEYS.url)) fetchUsage(true);
+  });
+})();
+</script>
+</body>
+</html>
