@@ -33,7 +33,7 @@
   }
   body {
     padding: 16px 14px calc(28px + env(safe-area-inset-bottom));
-    max-width: 960px;
+    max-width: 1200px;
     margin: 0 auto;
   }
   .mono {
@@ -390,6 +390,79 @@
   body.compact .timer-val { font-size: 20px; }
   body.compact .title-wrap h1 { font-size: 16px; }
 
+  /* ===== v2 (ai-quota/2) 카드 — 가이드 §1·§7 ===== */
+  :root {
+    --q-track: #1f2a3c;
+    --q-green: #54b687;
+    --q-red: #c45b55;
+    --q-warn: #f0a24b;
+  }
+  .syncbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .syncbar .view { display: flex; align-items: center; gap: 6px; }
+  .syncbar .sync-btn { padding: 6px 10px; }
+  .qgrid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+    align-items: start;
+  }
+  .qgrid[hidden], .grid[hidden] { display: none; }
+  @media (min-width: 720px) { .qgrid { grid-template-columns: repeat(2, 1fr); } }
+  @media (min-width: 1100px) { .qgrid { grid-template-columns: repeat(3, 1fr); } }
+  .qcard {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+  .qhead {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .qname { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; display: flex; align-items: center; gap: 6px; }
+  .qcol { font-size: 11px; color: var(--muted); }
+  .qcol.late { color: var(--q-warn); }
+  .qtag {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .qtag.late { color: var(--q-warn); border-color: rgba(240,162,75,0.45); }
+  .qtag.err { color: #fda4af; border-color: rgba(244,63,94,0.45); }
+  .qmsg { font-size: 12px; color: var(--muted); line-height: 1.5; word-break: keep-all; text-wrap: pretty; }
+  .qmsg.err { color: #fda4af; }
+  .qmsg.late { color: var(--q-warn); }
+  .qitem { display: flex; flex-direction: column; gap: 6px; }
+  .qitem.old { opacity: 0.55; }
+  .qrow { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; }
+  .qlabel { font-weight: 600; min-width: 0; word-break: keep-all; }
+  .qpct { white-space: nowrap; color: var(--text); font-size: 12px; }
+  .qbar { height: 8px; border-radius: 999px; background: var(--q-track); overflow: hidden; }
+  .qfill { height: 100%; border-radius: 999px; background: var(--q-green); }
+  .qfill.low { background: var(--q-red); }
+  .qreset { font-size: 11px; color: var(--muted); }
+  body.compact .qcard { padding: 11px 12px; gap: 8px; }
+  body.compact .qmsg { font-size: 11px; }
+
   /* Widget Guide */
   .guide {
     margin-top: 14px;
@@ -465,11 +538,19 @@
   <div class="conn-status" id="connStatus">연결 안 됨 · 수동 타이머로 동작</div>
 </div>
 
+<div class="syncbar" id="syncbar">
+  <span class="view mono"><span class="sync-dot" id="viewDot"></span> <span id="viewLine">연결 안 됨</span></span>
+  <button class="mode-btn sync-btn" id="syncBtn" onclick="syncAll()"
+          title="GitHub에 올라온 usage.json을 캐시 없이 다시 받아옵니다. PC의 AI 사용량을 지금 다시 조회하는 버튼은 아닙니다. PC는 10분마다 올리고, 즉시 갱신은 PC 오르카의 Fuel Gauge → Refresh now 입니다.">⟳ 지금 전체 동기화</button>
+</div>
+
 <div class="notice" id="notice">
   각 서비스는 보안상 <b>실시간 잔여 %</b>를 외부로 열지 않아요. 첫 질문 때 <b>[▶ 5h 시작]</b>을 누르거나 설정 화면의 남은 시간을 한 번 맞춰 두면 다음 갱신까지 실시간 카운트다운이 돌아갑니다. (Gemini API 자정 리셋은 매일 <b>17:00 KST</b> 자동 계산)
 </div>
 
-<div class="grid">
+<div class="qgrid" id="qgrid" hidden></div>
+
+<div class="grid" id="v1grid">
   <!-- CLAUDE -->
   <section class="card claude" id="card-claude">
     <div class="card-head">
@@ -691,6 +772,50 @@ let LIVE_AT = 0;        // 마지막으로 성공해서 화면에 반영한 시�
 let LIVE_SRC = '';      // 데이터 출처 표시
 let LIVE_ERR = '';      // 마지막 오류 메시지
 let refreshTimer = null;
+let LIVE2 = null;       // usage.json v2 (schema "ai-quota/2") 원본. v1 이면 null → 기존 3칸 화면으로 폴백
+let Q_SIG = '';         // v2 카드 구조를 다시 그릴지 판단하는 서명
+
+/* ==FMT-START== : 화면 표기 규칙 (orca_usage_push_v2.js 와 같은 규칙 · test_quota_v2.js 가 대조) */
+const KST_MS = 9 * 3600 * 1000; /* 한국은 서머타임이 없어 +9 고정 */
+function kstParts(ms) {
+  const d = new Date(ms + KST_MS);
+  return { y: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, d: d.getUTCDate(), h: d.getUTCHours(), mi: d.getUTCMinutes(), s: d.getUTCSeconds() };
+}
+function pad2(n) { return (n < 10 ? '0' : '') + n; }
+/* 초기화 시각: 오늘(KST)이면 HH:MM, 아니면 M/D HH:MM */
+function fmtResetAt(iso, nowMs) {
+  const t = Date.parse(iso);
+  if (isNaN(t)) return null;
+  const a = kstParts(t), b = kstParts(nowMs);
+  const hm = pad2(a.h) + ':' + pad2(a.mi);
+  return (a.y === b.y && a.mo === b.mo && a.d === b.d) ? hm : a.mo + '/' + a.d + ' ' + hm;
+}
+/* 남은 시간: 0인 단위 생략. 1분 미만이면 '1분 미만 남음', 지났으면 null */
+function fmtRemaining(ms) {
+  if (!(ms > 0)) return null;
+  const totalMin = Math.floor(ms / 60000);
+  if (totalMin < 1) return '1분 미만 남음';
+  const d = Math.floor(totalMin / 1440), h = Math.floor((totalMin % 1440) / 60), m = totalMin % 60;
+  const parts = [];
+  if (d) parts.push(d + '일');
+  if (h) parts.push(h + '시간');
+  if (m) parts.push(m + '분');
+  return parts.join(' ') + ' 남음';
+}
+/* 시각만: 오전/오후 h:mm:ss (KST) */
+function fmtAmPm(ms) {
+  const p = kstParts(ms);
+  const h12 = p.h % 12 === 0 ? 12 : p.h % 12;
+  return (p.h < 12 ? '오전 ' : '오후 ') + h12 + ':' + pad2(p.mi) + ':' + pad2(p.s);
+}
+/* 수집 시각: YYYY. M. D. 오전/오후 h:mm:ss (KST) */
+function fmtCollected(iso) {
+  const t = Date.parse(iso);
+  if (isNaN(t)) return null;
+  const p = kstParts(t);
+  return p.y + '. ' + p.mo + '. ' + p.d + '. ' + fmtAmPm(t);
+}
+/* ==FMT-END== */
 
 /* ---------------- 공통 유틸 ---------------- */
 function getNum(k, def) {
@@ -877,6 +1002,19 @@ function normalizeUsage(raw) {
 }
 /* ==LOGIC-END== */
 
+/* v2 판별: Gist/contents API 포장을 벗긴 뒤 schema 가 "ai-quota/2" 이고 providers 가 있으면 그대로 돌려준다 */
+function detectV2(raw) {
+  try {
+    if (raw && raw.files && typeof raw.files === 'object') {
+      const f = raw.files['usage.json'] || raw.files[Object.keys(raw.files)[0]];
+      if (f && typeof f.content === 'string') raw = JSON.parse(f.content);
+    }
+    if (raw && raw.content && raw.encoding === 'base64') raw = JSON.parse(b64utf8(raw.content));
+  } catch (e) { return null; }
+  if (!raw || raw.schema !== 'ai-quota/2' || !raw.providers || typeof raw.providers !== 'object') return null;
+  return raw;
+}
+
 /* ---------------- 수동 타이머 ---------------- */
 function start5h(svc) {
   localStorage.setItem(KEYS[svc + 'End'], String(Date.now() + 5 * 3600 * 1000));
@@ -958,7 +1096,7 @@ function clearConn() {
   localStorage.removeItem(KEYS.url);
   localStorage.removeItem(KEYS.token);
   localStorage.removeItem(KEYS.cache);
-  LIVE = null; LIVE_AT = 0; LIVE_ERR = ''; LIVE_SRC = '';
+  LIVE = null; LIVE_AT = 0; LIVE_ERR = ''; LIVE_SRC = ''; LIVE2 = null; Q_SIG = '';
   document.getElementById('connBtn').classList.remove('on');
   fillConnForm();
   if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
@@ -1018,6 +1156,7 @@ function fetchUsage(silent) {
       const raw = JSON.parse(text);
       const norm = normalizeUsage(raw);
       if (!norm) throw new Error('usage.json 형식을 알아볼 수 없습니다');
+      LIVE2 = detectV2(raw);
       LIVE = norm;
       LIVE_AT = Date.now();
       LIVE_SRC = norm.source || 'usage.json';
@@ -1044,8 +1183,10 @@ function loadCache() {
   if (raw) {
     try {
       const c = JSON.parse(raw);
-      const norm = normalizeUsage(JSON.parse(c.payload));
+      const parsed = JSON.parse(c.payload);
+      const norm = normalizeUsage(parsed);
       if (norm) {
+        LIVE2 = detectV2(parsed);
         LIVE = norm;
         LIVE_AT = Number(c.at) || 0;
         LIVE_SRC = norm.source || 'usage.json';
@@ -1267,8 +1408,102 @@ function renderSyncLine() {
   }
 }
 
+/* ---------------- v2 카드 화면 (가이드 §7) ---------------- */
+const Q_ORDER = ['antigravity', 'gemini', 'claude', 'codex'];
+const Q_NAMES = { antigravity: 'Antigravity', gemini: 'Gemini', claude: 'Claude', codex: 'Codex' };
+const Q_LOW = 15;              /* 남음 ≤ 15% → 빨강 */
+const Q_LATE_MS = 30 * 60000;  /* 수집 시각이 30분 넘게 지나면 지연 */
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function qState(c, nowMs) {
+  const st = c && c.status ? c.status : 'missing';
+  const items = c && Array.isArray(c.items) ? c.items : [];
+  if (st === 'missing' || st === 'empty' || items.length === 0) return st === 'error' ? 'error-empty' : 'none';
+  if (st === 'error') return 'error';
+  const t = Date.parse(c.collected_at);
+  if (st === 'stale' || (!isNaN(t) && nowMs - t > Q_LATE_MS)) return 'late';
+  return 'ok';
+}
+function resetText(iso, nowMs) {
+  if (!iso) return '초기화 시각 없음';
+  const t = Date.parse(iso);
+  if (isNaN(t)) return '초기화 시각 없음';
+  const left = fmtRemaining(t - nowMs);
+  if (!left) return '초기화 지남 · 동기화 대기';
+  return '초기화 예정 ' + fmtResetAt(iso, nowMs) + ' · ' + left;
+}
+function qCardHtml(id, c, state) {
+  const name = esc((c && c.name) || Q_NAMES[id] || id);
+  const col = c && c.collected_at ? fmtCollected(c.collected_at) : null;
+  const tag = state === 'late' ? '<span class="qtag late">지연</span>'
+    : (state === 'error' || state === 'error-empty') ? '<span class="qtag err">오류</span>' : '';
+  let h = '<section class="qcard" data-p="' + id + '"><div class="qhead">' +
+    '<span class="qname">' + name + tag + '</span>' +
+    '<span class="qcol mono' + (state === 'late' ? ' late' : '') + '">' + (col ? '수집 ' + esc(col) : '수집 시각 없음') + '</span></div>';
+  if (state === 'none' || state === 'error-empty') {
+    h += '<div class="qmsg">보고된 항목 없음</div>';
+    if (c && c.error) h += '<div class="qmsg' + (state === 'error-empty' ? ' err' : '') + '">사유: ' + esc(c.error) + '</div>';
+    return h + '</section>';
+  }
+  if (state === 'error') h += '<div class="qmsg err">수집 오류: ' + esc(c.error || '사유 없음') + ' · 아래는 오래된 마지막 값</div>';
+  if (state === 'late') h += '<div class="qmsg late">마지막 수집 값입니다 (30분 넘게 새 값 없음)</div>';
+  c.items.forEach(function (it) {
+    const used = Number(it.used_pct), rem = Number(it.remaining_pct);
+    if (!isFinite(used) || !isFinite(rem)) return;
+    const w = Math.max(0, Math.min(100, rem));
+    h += '<div class="qitem' + (state === 'error' ? ' old' : '') + '">' +
+      '<div class="qrow"><span class="qlabel">' + esc(it.label || it.source_name || it.id) + '</span>' +
+      '<span class="qpct mono">남음 ' + rem + '% (사용 ' + used + '%)</span></div>' +
+      '<div class="qbar"><div class="qfill' + (rem <= Q_LOW ? ' low' : '') + '" style="width:' + w + '%"></div></div>' +
+      '<div class="qreset mono" data-reset="' + esc(it.resets_at || '') + '"></div></div>';
+  });
+  return h + '</section>';
+}
+function renderV2(nowMs) {
+  const grid = document.getElementById('qgrid');
+  const v1 = document.getElementById('v1grid');
+  if (!LIVE2) {
+    grid.hidden = true; v1.hidden = false;
+    if (Q_SIG) { grid.innerHTML = ''; Q_SIG = ''; }
+    return;
+  }
+  grid.hidden = false; v1.hidden = true;
+  const states = Q_ORDER.map(function (id) { return qState(LIVE2.providers[id], nowMs); });
+  const sig = (LIVE2.updated_at || '') + '|' + LIVE_AT + '|' + states.join(',');
+  if (sig !== Q_SIG) {
+    grid.innerHTML = Q_ORDER.map(function (id, i) { return qCardHtml(id, LIVE2.providers[id], states[i]); }).join('');
+    Q_SIG = sig;
+  }
+  const rs = grid.querySelectorAll('[data-reset]');
+  for (let i = 0; i < rs.length; i++) rs[i].textContent = resetText(rs[i].getAttribute('data-reset'), nowMs);
+}
+function renderViewLine(nowMs) {
+  const dot = document.getElementById('viewDot');
+  const line = document.getElementById('viewLine');
+  const hasUrl = !!localStorage.getItem(KEYS.url);
+  let conn = '연결 안 됨', cls = 'sync-dot';
+  if (LIVE_ERR) { conn = '오류'; cls = 'sync-dot err'; }
+  else if (LIVE) { conn = '연결됨'; cls = 'sync-dot live'; }
+  else if (hasUrl) { conn = '불러오는 중'; }
+  dot.className = cls;
+  line.textContent = conn + ' · 화면 조회 ' + fmtAmPm(nowMs);
+  document.getElementById('syncBtn').disabled = !hasUrl;
+}
+function syncAll() {
+  const btn = document.getElementById('syncBtn');
+  btn.textContent = '⟳ 동기화 중…';
+  setTimeout(function () { btn.textContent = '⟳ 지금 전체 동기화'; }, 1500);
+  refreshNow(true);
+}
+
 function render() {
   const now = new Date();
+  renderV2(now.getTime());
+  renderViewLine(now.getTime());
   document.getElementById('nowClock').textContent =
     pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds()) + ' KST';
 
@@ -1286,7 +1521,11 @@ function render() {
   renderSyncLine();
 
   const notice = document.getElementById('notice');
-  if (LIVE) {
+  if (LIVE2) {
+    notice.className = 'notice live';
+    notice.innerHTML = '<b>오르카(Fuel Gauge) → GitHub → 이 화면</b> · ' + getInterval() +
+      '초마다 다시 읽습니다. 막대는 <b>남은 비율</b>이고 15% 이하면 빨강입니다. 값이 없는 서비스는 0%가 아니라 <b>보고된 항목 없음</b>과 사유로 보입니다.';
+  } else if (LIVE) {
     notice.className = 'notice live';
     notice.innerHTML = '<b>오르카(Fuel Gauge) → GitHub → 이 화면</b>으로 ' + getInterval() +
       '초마다 자동 갱신 중입니다. 숫자는 사용한 비율(%)이고, 오른쪽 위 칩이 <b>LIVE</b>면 최신입니다.';
